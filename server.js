@@ -4,9 +4,7 @@ import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { Server } from 'socket.io';
-import { createRace, simulate, snapshot } from './race.js';
-import { STEP, COLORS } from './public/js/physics.js';
-import { fire } from './public/js/powers.js';
+import { COLORS } from './public/js/physics.js';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const dir=path=>resolve(root,path);
@@ -21,16 +19,16 @@ export function createGameServer() {
   const app=express();
   app.disable('x-powered-by');
   const http=createServer(app);
-  const io=new Server(http,{maxHttpBufferSize:8192,perMessageDeflate:false});
+  const io=new Server(http,{maxHttpBufferSize:65536,perMessageDeflate:false});
   const rooms=new Map();
   app.get('/health',(_,res)=>res.json({ok:true}));
-  app.get('/credits',(_,res)=>res.type('text/plain').sendFile(dir('CREDITS.md')));
-  app.use('/three/build',express.static(dir('node_modules/three/build')));
-  app.use('/three/addons',express.static(dir('node_modules/three/examples/jsm')));
+  app.get('/credits',(_,res)=>res.type('text/plain').sendFile(dir('CREDITS.md'),{dotfiles:'allow'}));
+  app.use('/three/build',express.static(dir('node_modules/three/build'),{dotfiles:'allow'}));
+  app.use('/three/addons',express.static(dir('node_modules/three/examples/jsm'),{dotfiles:'allow'}));
   for (const family of ['barlow','orbitron','kanit']) {
-    app.use('/fonts/'+family,express.static(dir('node_modules/@fontsource/'+family+'/files')));
+    app.use('/fonts/'+family,express.static(dir('node_modules/@fontsource/'+family+'/files'),{dotfiles:'allow'}));
   }
-  app.use(express.static(dir('public')));
+  app.use(express.static(dir('public'),{dotfiles:'allow'}));
 
   function lobby(room) {
     const players=Array.from(room.players.values());
@@ -38,7 +36,6 @@ export function createGameServer() {
   }
   function reset(room) {
     room.stage=stages.lobby;
-    room.race=null;
     for (const p of room.players.values()) {p.ready=false;p.loaded=false;}
     lobby(room);
   }
@@ -51,22 +48,9 @@ export function createGameServer() {
   function begin(room) {
     if (room.stage!==stages.loading || !Array.from(room.players.values()).every(p=>p.loaded)) return;
     const profiles=Array.from(room.players.values(),({id,name,color})=>({id,name,color,bot:false}));
-    const r=room.race=createRace(profiles,room.bots);
-    if (room.bots) {
-      // Start the human drivers at the back of the pack for a rolling field of targets.
-      for (const c of r.cars) {
-        const grid=(c.index+r.cars.length-profiles.length)%r.cars.length;
-        c.s=-5-7*Math.floor(grid/2)-(grid%2)*2;
-        c.x=(grid%2?1:-1)*3.2; c.rank=grid+1;
-      }
-    }
     room.stage=stages.race;
-    room.paused=false;
-    room.next=performance.now()+STEP*1000;
-    io.to(room.code).emit('start',{
-      roster:r.cars.map(({id,name,color,bot})=>({id,name,color,bot})),
-      state:snapshot(r)
-    });
+    // The first player who created the room (room.host) runs the authoritative race server.
+    io.to(room.host).emit('host-start',{profiles,bots:room.bots,quick:room.quick});
   }
   function leave(socket) {
     const room=rooms.get(socket.data.code);
@@ -75,13 +59,17 @@ export function createGameServer() {
     socket.data.code=null;
     room.players.delete(socket.id);
     if (!room.players.size) { rooms.delete(room.code);return; }
-    if (room.host===socket.id) room.host=room.players.keys().next().value;
-    if (room.race) {
-      const car=room.race.cars.find(c=>c.id===socket.id);
-      if (car) {car.disconnected=true;car.input=0;}
-    }
+    const wasHost=room.host===socket.id;
+    if (wasHost) room.host=room.players.keys().next().value;
     if (room.stage===stages.lobby) lobby(room);
-    else {
+    else if (room.stage===stages.race) {
+      if (wasHost) {
+        io.to(room.code).emit('notice','Host disconnected. Returning to lobby.');
+        reset(room);
+      } else {
+        io.to(room.host).emit('client-leave',{id:socket.id});
+      }
+    } else {
       io.to(room.code).emit('host',room.host);
       if (room.stage===stages.loading) begin(room);
     }
@@ -105,7 +93,7 @@ export function createGameServer() {
         if (rooms.size>=500) return reject('Server full. Please try again later.');
         let code;
         do {code=Array.from({length:4},()=>letters[randomInt(letters.length)]).join('');} while (rooms.has(code));
-        room={code,host:socket.id,players:new Map(),stage:stages.lobby,bots:true,race:null,quick};
+        room={code,host:socket.id,players:new Map(),stage:stages.lobby,bots:true,quick};
         rooms.set(code,room);
       }
       const i=room.players.size;
@@ -148,26 +136,38 @@ export function createGameServer() {
       room.players.get(socket.id).loaded=true;
       begin(room);
     });
+    // Guest inputs/actions are relayed directly to the room creator (host server).
     socket.on('input',bits=>{
-      const r=getRoom()?.race;
-      if (!r || r.done || !Number.isInteger(bits)) return;
-      const c=r.cars.find(c=>c.id===socket.id);
-      if (c) c.input=bits&31;
-    });
-    socket.on('pause',paused=>{
       const room=getRoom();
-      if (!room?.quick || room.stage!==stages.race || room.host!==socket.id || room.race.coasting) return;
-      room.paused=paused===true;
-      room.next=performance.now()+STEP*1000;
-      socket.emit('state',snapshot(room.race));
+      if (!room || room.stage!==stages.race || socket.id===room.host || !Number.isInteger(bits)) return;
+      io.to(room.host).volatile.emit('client-input',{id:socket.id,bits:bits&31});
     });
     socket.on('action',key=>{
-      const room=getRoom(),r=room?.race;
-      if (!r || r.done || room.paused) return;
-      const c=r.cars.find(c=>c.id===socket.id);
-      if (!c || c.finish || c.wreck) return;
-      if (key==='prev' || key==='next') c.slot=(c.slot+(key==='prev'?2:1))%3;
-      if (key==='fire' || key==='back') fire(r,c,key==='back');
+      const room=getRoom();
+      if (!room || room.stage!==stages.race || socket.id===room.host || typeof key!=='string') return;
+      io.to(room.host).emit('client-action',{id:socket.id,key});
+    });
+    // Host-authoritative simulation broadcasts relayed to guests in the room.
+    socket.on('host-race-started',payload=>{
+      const room=getRoom();
+      if (!room || room.stage!==stages.race || room.host!==socket.id || !payload) return;
+      socket.to(room.code).emit('start',payload);
+    });
+    socket.on('host-state',state=>{
+      const room=getRoom();
+      if (!room || room.stage!==stages.race || room.host!==socket.id || !state) return;
+      socket.to(room.code).volatile.emit('state',state);
+    });
+    socket.on('host-events',events=>{
+      const room=getRoom();
+      if (!room || room.stage!==stages.race || room.host!==socket.id || !Array.isArray(events)) return;
+      socket.to(room.code).emit('events',events);
+    });
+    socket.on('host-results',state=>{
+      const room=getRoom();
+      if (!room || room.stage!==stages.race || room.host!==socket.id || !state) return;
+      room.stage=stages.results;
+      socket.to(room.code).emit('results',state);
     });
     socket.on('again',()=>{
       const room=getRoom();
@@ -179,7 +179,7 @@ export function createGameServer() {
     socket.on('disconnect',()=>leave(socket));
   });
 
-  // Fixed 60 Hz authoritative simulation, independent 20 Hz state stream.
+  // Loading timeout monitor (simulation runs on each room creator's client).
   const interval=setInterval(()=>{
     const now=performance.now();
     for (const room of rooms.values()) {
@@ -187,28 +187,8 @@ export function createGameServer() {
         io.to(room.code).emit('notice','Loading timed out. Start again when all drivers are connected.');
         reset(room);
       }
-      if (room.stage!==stages.race || room.paused) continue;
-      const r=room.race;
-      let publish=false;
-      room.next=Math.max(now-250,room.next);
-      while (room.next<=now && !r.done) {
-        room.next+=STEP*1000;
-        simulate(r);
-        if (r.coasting) {
-          for (let stride=1;stride<12 && !r.done;stride++) simulate(r);
-        }
-        if (r.coasting || r.tick%3===0) publish=true;
-      }
-      if (r.events.length) {
-        io.to(room.code).emit('events',r.events);
-        r.events.length=0;
-      }
-      if (r.done) {
-        room.stage=stages.results;
-        io.to(room.code).emit('results',snapshot(r));
-      } else if (publish) io.to(room.code).volatile.emit('state',snapshot(r));
     }
-  },8);
+  },1000);
   http.once('close',()=>clearInterval(interval));
   return {http,io,rooms,close:()=>new Promise(resolve=>io.close(resolve))};
 }

@@ -1,4 +1,5 @@
 import { Network } from './network.js';
+import { HostServer } from './host-server.js';
 import { Synth } from './audio.js';
 import { Hud, $, timeString } from './hud.js';
 import { COLORS, BOT_NAMES } from './physics.js';
@@ -9,6 +10,25 @@ try {Object.assign(settings,JSON.parse(localStorage.getItem('nightshift-v1')||'{
 function save() {try {localStorage.setItem('nightshift-v1',JSON.stringify(settings));} catch {}}
 const audio=new Synth(settings), net=new Network(), socket=net.socket;
 const hud=new Hud(audio);
+const hostServer=new HostServer({
+  onStart(payload) {
+    if (!room?.quick && socket.connected) socket.emit('host-race-started',payload);
+    startRace(payload);
+  },
+  onState(state) {
+    if (!room?.quick && socket.connected) socket.volatile.emit('host-state',state);
+    net.receive(state);
+  },
+  onEvents(events) {
+    if (!room?.quick && socket.connected) socket.emit('host-events',events);
+    handleEvents(events);
+  },
+  onResults(state) {
+    if (socket.connected) socket.emit('host-results',state);
+    if (net.active) results(state);
+  }
+});
+net.hostServer=hostServer;
 let room=null, modal='', phase='home', view=null, loadId=0, toastTimer, focusReturn;
 let frame=0, last=performance.now(), windowStart=last, slow=0, fps=0;
 const graphicsInfo={
@@ -30,12 +50,12 @@ function page(next) {
   $('menu').hidden=phase==='race'||phase==='loading';
   $('menu').classList.toggle('inside',phase!=='home');
   dialog('');
-  if (phase!=='race') {net.stop();audio.update(null,false);}
+  if (phase!=='race') {hostServer.stop();net.stop();audio.update(null,false);}
 }
 function dialog(next) {
   if (phase==='race' && room?.quick && !!next!==!!modal && !net.local?.finish) {
     net.paused=!!next;
-    socket.emit('pause',net.paused);
+    hostServer.pause(net.paused);
     if (net.paused) audio.update(null,false);
     else last=performance.now();
   }
@@ -67,16 +87,10 @@ function syncSettings() {
   $('qualityInfo').textContent=graphicsInfo[settings.quality]+(view?' Active preset: '+view.quality+'.':'');
   $('showFps').checked=settings.fps;$('fps').hidden=!settings.fps;
   $('autoDrop').checked=settings.downgrade;
-  $('volume').value=settings.volume;$('level').textContent=settings.volume+'%';
-  $('silent').checked=settings.mute;
-  $('mute').firstElementChild.firstElementChild.setAttribute('href',settings.mute?'#i-mute':'#i-speaker');
-  $('mute').title=settings.mute?'Unmute sound (M)':'Mute sound (M)';
-  $('mute').setAttribute('aria-label',settings.mute?'Unmute sound':'Mute sound');
   $('paint').hidden=phase==='race';
   $('fullscreen').lastElementChild.textContent=document.fullscreenElement?'Windowed':'Fullscreen';
-  markColor();audio.updateVolume();save();
+  markColor();save();
 }
-function toggleSound() {settings.mute=!settings.mute;syncSettings();}
 function markColor() {
   for(const b of document.querySelectorAll('[data-color]')) {
     b.classList.toggle('chosen',settings.color===b.dataset.color);
@@ -124,7 +138,7 @@ function renderLobby() {
     used.push(color);
     row.style.setProperty('--paint',color);
     row.append(document.createTextNode(p?p.name:bot?BOT_NAMES[i-1]:'Open slot'));
-    tag.textContent=!p ? (bot?'AI':'') : [(p===me?'You':''),(p.id===room.host?'Host':''),(p.ready?'Ready':p.id===room.host?'':'Waiting')].filter(Boolean).join(' · ');
+    tag.textContent=!p ? (bot?'AI':'') : [(p===me?'You':''),(p.id===room.host?'Host (Server)':''),(p.ready?'Ready':p.id===room.host?'':'Waiting')].filter(Boolean).join(' · ');
     if (p?.ready) tag.className='ok';
     row.append(tag);$('drivers').append(row);
   }
@@ -157,6 +171,7 @@ function resultActions() {
 }
 function leave() {
   loadId++;
+  hostServer.stop();
   if (socket.connected && room) socket.emit('leave');
   room=null;page('home');
   if (location.search) history.replaceState({},'',location.pathname);
@@ -222,21 +237,26 @@ socket.on('load',async()=>{
     toast('Could not load the 3D race. Enable WebGL 2 and hardware acceleration, then reload.');
   }
 });
-socket.on('start',({roster,state})=>{
+function startRace({roster,state}) {
   if (!room || !view) return;
   page('race');
   net.start(roster,state);
   view.start(net);hud.start(net);slow=0;
   last=windowStart=performance.now();frame=0;
-});
-socket.on('events',events=>{
+}
+function handleEvents(events) {
   if (!net.active) return;
   for (const e of events) {hud.event(e,net);view.event(e,net);}
-});
+}
+socket.on('host-start',payload=>hostServer.start(payload));
+socket.on('client-input',({id,bits})=>hostServer.input(id,bits));
+socket.on('client-action',({id,key})=>hostServer.action(id,key));
+socket.on('client-leave',({id})=>hostServer.disconnect(id));
+socket.on('start',startRace);
+socket.on('events',handleEvents);
 socket.on('results',packet=>{if (net.active) results(packet);});
 
 paintButtons();fillGuide();syncSettings();
-$('mute').onclick=toggleSound;
 $('settings').onclick=()=>dialog('settings');
 $('quick').onclick=()=>enter('quick');
 $('create').onclick=()=>enter('create');
@@ -267,9 +287,6 @@ for (const b of document.querySelectorAll('[data-q]')) b.onclick=()=>{
 };
 $('autoDrop').onchange=e=>{settings.downgrade=e.target.checked;slow=0;save();};
 $('showFps').onchange=e=>{settings.fps=e.target.checked;syncSettings();};
-$('silent').onchange=toggleSound;
-$('volume').oninput=e=>{settings.volume=Number(e.target.value);settings.mute=false;syncSettings();};
-$('volume').onchange=()=>audio.click();
 $('fullscreen').onclick=async()=>{
   try {if (document.fullscreenElement) await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
   catch {toast('Fullscreen unavailable here. Try F11 in a desktop browser.');}
@@ -302,7 +319,6 @@ window.addEventListener('keydown',e=>{
     return;
   }
   if (e.target instanceof HTMLInputElement && e.key!=='Tab') return;
-  if (e.code==='KeyM') {toggleSound();return;}
   if (modal) {
     if (e.key==='Tab') {
       const focusable=Array.from($('overlay').querySelectorAll('button,input,a[href]')).filter(node=>node.getClientRects().length);

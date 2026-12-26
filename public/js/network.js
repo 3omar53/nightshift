@@ -8,12 +8,17 @@ const actions={ShiftLeft:'fire',ShiftRight:'fire',Enter:'fire',NumpadEnter:'fire
 export class Network {
   constructor() {
     this.socket=window.io({timeout:10000});
+    this.hostServer=null;
     this.ping=0; this.bits=0; this.down=new Set();
     this.active=false;
     this.socket.on('connect',()=>this.measure());
     this.socket.on('state',packet=>this.receive(packet));
     setInterval(()=>this.measure(),3500);
-    setInterval(()=>{if (this.active && this.socket.connected) this.socket.volatile.emit('input',this.bits);},40);
+    setInterval(()=>{
+      if (!this.active) return;
+      if (this.hostServer?.active) this.hostServer.input(this.socket.id,this.bits);
+      else if (this.socket.connected) this.socket.volatile.emit('input',this.bits);
+    },40);
   }
   measure() {
     if (!this.socket.connected) return;
@@ -42,20 +47,28 @@ export class Network {
   key(code,pressed) {
     if (!this.active) return;
     if (actions[code]) {
-      if (pressed && this.socket.connected) this.socket.emit('action',actions[code]);
+      if (pressed) {
+        if (this.hostServer?.active) this.hostServer.action(this.socket.id,actions[code]);
+        else if (this.socket.connected) this.socket.emit('action',actions[code]);
+      }
       return true;
     }
     if (!bindings[code]) return false;
     if (pressed) this.down.add(code);else this.down.delete(code);
     let bits=0;
     for (const key of this.down) bits|=bindings[key];
-    if (this.bits!==bits && this.socket.connected) this.socket.emit('input',bits);
+    if (this.bits!==bits) {
+      if (this.hostServer?.active) this.hostServer.input(this.socket.id,bits);
+      else if (this.socket.connected) this.socket.emit('input',bits);
+    }
     this.bits=bits;
     return true;
   }
   release() {
     this.down.clear();this.bits=0;
-    if (this.active && this.socket.connected) this.socket.emit('input',0);
+    if (!this.active) return;
+    if (this.hostServer?.active) this.hostServer.input(this.socket.id,0);
+    else if (this.socket.connected) this.socket.emit('input',0);
   }
 
   // Predict the local pose at arrival, then blend small corrections over the next
