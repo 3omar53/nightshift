@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070e21">
+  <title>Nightshift — Arcade Combat Racing</title>
+  <link rel="icon" href="/assets/icon.svg">
+  <link rel="preload" as="image" href="/assets/midnight.png">
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/kanit/kanit-latin-800-italic.woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/addons/"}}</script>
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script src="/js/main.js" type="module"></script>
+</head>
+<body>
+  <svg aria-hidden="true" id="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-race" viewBox="0 0 24 24"><path d="M4 22V3"/><path fill="currentColor" stroke-width=".6" d="M4 3h18v13H4z" fill-opacity=".01"/>
+      <path fill="currentColor" stroke="none" d="M4 3h6v4.5H4zm12 0h6v4.5h-6zm-6 4.5h6V12h-6zM4 12h6v4.5H4zm12 0h6v4.5h-6z"/><path stroke-width="1.2" d="M4 3h18v13.5H4"/></symbol>
+    <symbol id="i-create" viewBox="0 0 24 24"><path d="M15 21v-2a5 5 0 00-5-5H7a5 5 0 00-5 5v2M19 8v8m-4-4h8"/><circle cx="8.5" cy="6.5" r="4"/></symbol>
+    <symbol id="i-join" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 012 2v14a2 2 0 01-2 2h-5M8 6l6 6-6 6m6-6H2"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7m9-14 7 7-7 7" stroke-width="3"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 4L6 9H3v6h3l5 5zM15 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 4L6 9H3v6h3l5 5zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.5 3l.6-1.3h3.8l.9 2.5 2.1.9 2.5-1.1 2.7 3-1.3 2.4.6 1.4 1.1.6v2.1l-2.2 1.2-.6 1.8.8 2.4-2.9 2.1-2.3-1.2-1.1.4-.8 2.2H10l-.8-2.2-1.7-.7-2.4 1.1-2.5-2.7 1-2.4-.6-1.4-1.6-.8v-3L4 9l-.9-2.6 2.7-2.6L8 5l1.1-.5z"/><circle cx="12" cy="12" r="3.5"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.2m4.3 0h.2m4.3 0h.2m4.3 0h.2M5 12h.2m4.3 0h.2m4.3 0h.2m4.3 0h.2M8 15.5h8"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M14 2L4 14h7l-1 8 10-12h-7z"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M3 20v-3m6 3v-8m6 8V8m6 12V3" stroke-width="3" stroke-linecap="square"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H3m8-8-8 8 8 8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4q0-2-2-2H4Q2 2 2 4v10q0 2 2 2h1"/></symbol>
+    <symbol id="i-health" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4v16m8-16v16" stroke-width="4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M10 2h4m-2 0v3"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+  </svg>
+
+  <div id="game" hidden><canvas id="world" aria-label="Nightshift 3D race"></canvas></div>
+  <main id="menu">
+    <div id="art"></div>
+    <header>
+      <button class="tool" id="mute" aria-label="Mute sound" title="Mute sound (M)"><svg><use href="#i-speaker"/></svg></button>
+      <button class="tool" id="settings" aria-label="Settings" title="Settings"><svg><use href="#i-settings"/></svg></button>
+    </header>
+    <section id="home">
+      <h1><img src="/assets/wordmark.svg" alt="Nightshift"></h1>
+      <div class="tag"><i></i>Arcade Combat Racing<i></i></div>
+      <nav id="actions" aria-label="Play">
+        <button class="action primary" id="quick"><svg><use href="#i-race"/></svg><span>Quick Race</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+        <button class="action" id="create"><svg><use href="#i-create"/></svg><span>Create Room</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+        <button class="action" id="join"><svg><use href="#i-join"/></svg><span>Join Room</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+      </nav>
+    </section>
+    <section id="lobby" class="panel wide" hidden>
+      <div class="room-heading">
+        <div><div class="eyebrow">Multiplayer</div><h2>Race lobby</h2></div>
+        <div><div class="eyebrow">Room code</div><button id="copyCode" title="Copy room code"><span id="code"></span><svg><use href="#i-copy"/></svg></button></div>
+      </div>
+      <div class="room-body">
+        <div class="profile">
+          <label class="label" for="nickname">Nickname</label>
+          <input id="nickname" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Driver">
+          <div class="label">Car color</div>
+          <div class="colors" id="lobbyColors"></div>
+          <div class="bot-switch"><label for="botToggle">Fill grid with AI</label><input id="botToggle" type="checkbox" class="switch"></div>
+          <button id="invite" class="link"><svg><use href="#i-copy"/></svg>Copy invite link</button>
+        </div>
+        <div class="grid"><div class="label">Starting grid <span id="playersCount"></span></div><ol id="drivers"></ol></div>
+      </div>
+      <div class="room-foot">
+        <button class="link" id="leave"><svg><use href="#i-back"/></svg>Leave room</button>
+        <div class="ready-buttons">
+          <button class="action small" id="ready"><span>Ready</span></button>
+          <button class="action primary small" id="start"><span>Start race</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <section id="results" class="panel wide" hidden>
+      <div class="eyebrow">Shinra Circuit &nbsp; / &nbsp; 3 laps</div><h2>Race results</h2>
+      <table><thead><tr><th>Pos</th><th>Driver</th><th>Wrecks</th><th>Best lap</th><th>Time</th></tr></thead><tbody id="ranks"></tbody></table>
+      <div class="room-foot"><button class="link" id="homeBtn"><svg><use href="#i-back"/></svg>Main menu</button><button class="action primary small" id="again"><span>Race again</span></button><span id="waitingHost" hidden>Waiting for host</span></div>
+    </section>
+    <footer>
+      <div class="shortcuts">
+        <button class="link" data-open="controls"><svg><use href="#i-keyboard"/></svg>Controls</button>
+        <i></i>
+        <button class="link" data-open="guide"><svg><use href="#i-power"/></svg>Power-ups</button>
+      </div>
+      <div id="status"><svg><use href="#i-signal"/></svg><span id="connection">Connecting</span><i></i><span id="latency">— ms</span></div>
+    </footer>
+  </main>
+  <section id="loading" hidden><img src="/assets/wordmark.svg" alt="Nightshift"><div class="loader"></div><p id="loadMessage">Preparing Shinra Circuit</p></section>
+  <section id="hud" hidden>
+    <div id="race-top">
+      <div id="position"><label>Position</label><div><b id="place">8</b><em id="ordinal">th</em><span id="total"> / 8</span></div></div>
+      <div id="lapBlock"><label>Lap</label><strong id="lap">1</strong><span> / 3</span></div>
+      <div id="timer"><label>Lap time</label><div id="lapTime">0:00.000</div><small id="best"></small></div>
+    </div>
+    <button id="pause" class="tool" title="Race menu (Esc)" aria-label="Race menu"><svg><use href="#i-pause"/></svg></button>
+    <div id="feed"></div>
+    <div id="clockWarning"></div>
+    <div id="message"></div>
+    <div id="warning" hidden>⚠ &nbsp; Incoming Shunt!</div>
+    <div id="callout" hidden></div>
+    <div id="floating"></div>
+    <div id="mapBox"><canvas id="map" width="520" height="480"></canvas><div id="sector"></div></div>
+    <div id="inventory"><div id="powerLabel"></div><div id="slots"><kbd>Q</kbd><div class="slot"></div><div class="slot"></div><div class="slot"></div><kbd>E</kbd></div><div id="fireHelp"></div></div>
+    <div id="telemetry">
+      <div id="speed"><b id="kmh">000</b><span>KM/H</span></div>
+      <div id="rpm"><div></div></div>
+      <div class="life"><svg><use href="#i-health"/></svg><div id="hp"><div></div></div><b id="hpText">100</b></div>
+    </div>
+    <canvas id="effects"></canvas>
+    <div id="damage"></div>
+  </section>
+  <div id="fps" hidden></div>
+  <div id="overlay" hidden>
+    <section class="panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="close" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      <h2 id="modalTitle"></h2>
+      <form id="joinForm" hidden>
+        <label for="roomCode" class="label">4-letter room code</label>
+        <input id="roomCode" autocomplete="off" minlength="4" maxlength="4" spellcheck="false" required pattern="[a-zA-Z]{4}" placeholder="ABCD">
+        <button class="action primary" type="submit"><svg><use href="#i-join"/></svg><span>Join room</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+      </form>
+      <div id="settingsPanel" hidden>
+        <div class="label">Graphics quality</div>
+        <div id="quality"><button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div>
+        <p id="qualityInfo"></p>
+        <div class="setting"><label for="autoDrop">Reduce quality below 30 FPS</label><input type="checkbox" id="autoDrop" class="switch"></div>
+        <div class="setting"><label for="showFps">Show FPS</label><input type="checkbox" id="showFps" class="switch"></div>
+        <div class="setting"><label for="volume">Volume <b id="level"></b></label><input type="range" id="volume" min="0" max="100"></div>
+        <div class="setting"><label for="silent">Mute audio</label><input type="checkbox" id="silent" class="switch"></div>
+        <div class="setting"><span>Display</span><button class="link" id="fullscreen"><svg><use href="#i-expand"/></svg><span>Fullscreen</span></button></div>
+        <div id="paint"><div class="label">Car color</div><div class="colors" id="setColors"></div></div>
+        <a href="/credits" class="credits" target="_blank" rel="noopener">Art credits</a>
+        <button class="action primary small" id="done"><span>Done</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+      </div>
+      <div id="controls" hidden>
+        <dl>
+          <div><dt>Accelerate / brake &amp; reverse</dt><dd><kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd></dd></div>
+          <div><dt>Steer</dt><dd><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd></dd></div>
+          <div><dt>Drift while turning</dt><dd><kbd>Space</kbd></dd></div>
+          <div><dt>Fire active power-up</dt><dd><kbd>Shift</kbd> or <kbd>Enter</kbd></dd></div>
+          <div><dt>Fire backward</dt><dd><kbd>X</kbd></dd></div>
+          <div><dt>Cycle power-ups</dt><dd><kbd>Q</kbd><kbd>E</kbd></dd></div>
+          <div><dt>Mute / race menu</dt><dd><kbd>M</kbd><kbd>Esc</kbd></dd></div>
+        </dl>
+        <p>Race three laps through all checkpoints. Hold a drift, then release Space for an exit boost.</p>
+      </div>
+      <div id="guide" hidden></div>
+      <div id="raceMenu" hidden>
+        <p id="raceHint">The race continues while this menu is open.</p>
+        <button class="action primary" id="resume"><span>Resume</span><svg class="chev"><use href="#i-chevron"/></svg></button>
+        <button class="action" data-open="settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
+        <button class="action" data-open="controls"><svg><use href="#i-keyboard"/></svg><span>Controls</span></button>
+        <button class="action" data-open="guide"><svg><use href="#i-power"/></svg><span>Power-ups</span></button>
+        <button id="quit" class="link"><svg><use href="#i-back"/></svg>Leave race</button>
+      </div>
+    </section>
+  </div>
+  <div id="toast" role="status" hidden></div>
+  <noscript>Nightshift needs JavaScript and WebGL 2 enabled to race.</noscript>
+</body>
+</html>
