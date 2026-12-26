@@ -39,6 +39,7 @@
   <main id="menu">
     <div id="art"></div>
     <header>
+      <button class="tool" id="mute" aria-label="Mute sound" title="Mute sound (M)"><svg><use href="#i-speaker"/></svg></button>
       <button class="tool" id="settings" aria-label="Settings" title="Settings"><svg><use href="#i-settings"/></svg></button>
     </header>
     <section id="home">
@@ -128,6 +129,8 @@
         <p id="qualityInfo"></p>
         <div class="setting"><label for="autoDrop">Reduce quality below 30 FPS</label><input type="checkbox" id="autoDrop" class="switch"></div>
         <div class="setting"><label for="showFps">Show FPS</label><input type="checkbox" id="showFps" class="switch"></div>
+        <div class="setting"><label for="volume">Volume <b id="level"></b></label><input type="range" id="volume" min="0" max="100"></div>
+        <div class="setting"><label for="silent">Mute audio</label><input type="checkbox" id="silent" class="switch"></div>
         <div class="setting"><span>Display</span><button class="link" id="fullscreen"><svg><use href="#i-expand"/></svg><span>Fullscreen</span></button></div>
         <div id="paint"><div class="label">Car color</div><div class="colors" id="setColors"></div></div>
         <a href="/credits" class="credits" target="_blank" rel="noopener">Art credits</a>
@@ -141,7 +144,7 @@
           <div><dt>Fire active power-up</dt><dd><kbd>Shift</kbd> or <kbd>Enter</kbd></dd></div>
           <div><dt>Fire backward</dt><dd><kbd>X</kbd></dd></div>
           <div><dt>Cycle power-ups</dt><dd><kbd>Q</kbd><kbd>E</kbd></dd></div>
-          <div><dt>Race menu</dt><dd><kbd>Esc</kbd></dd></div>
+          <div><dt>Mute / race menu</dt><dd><kbd>M</kbd><kbd>Esc</kbd></dd></div>
         </dl>
         <p>Race three laps through all checkpoints. Hold a drift, then release Space for an exit boost.</p>
       </div>

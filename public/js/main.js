@@ -87,10 +87,16 @@ function syncSettings() {
   $('qualityInfo').textContent=graphicsInfo[settings.quality]+(view?' Active preset: '+view.quality+'.':'');
   $('showFps').checked=settings.fps;$('fps').hidden=!settings.fps;
   $('autoDrop').checked=settings.downgrade;
+  $('volume').value=settings.volume;$('level').textContent=settings.volume+'%';
+  $('silent').checked=settings.mute;
+  $('mute').firstElementChild.firstElementChild.setAttribute('href',settings.mute?'#i-mute':'#i-speaker');
+  $('mute').title=settings.mute?'Unmute sound (M)':'Mute sound (M)';
+  $('mute').setAttribute('aria-label',settings.mute?'Unmute sound':'Mute sound');
   $('paint').hidden=phase==='race';
   $('fullscreen').lastElementChild.textContent=document.fullscreenElement?'Windowed':'Fullscreen';
-  markColor();save();
+  markColor();audio.updateVolume();save();
 }
+function toggleSound() {settings.mute=!settings.mute;syncSettings();}
 function markColor() {
   for(const b of document.querySelectorAll('[data-color]')) {
     b.classList.toggle('chosen',settings.color===b.dataset.color);
@@ -257,6 +263,7 @@ socket.on('events',handleEvents);
 socket.on('results',packet=>{if (net.active) results(packet);});
 
 paintButtons();fillGuide();syncSettings();
+$('mute').onclick=toggleSound;
 $('settings').onclick=()=>dialog('settings');
 $('quick').onclick=()=>enter('quick');
 $('create').onclick=()=>enter('create');
@@ -287,6 +294,9 @@ for (const b of document.querySelectorAll('[data-q]')) b.onclick=()=>{
 };
 $('autoDrop').onchange=e=>{settings.downgrade=e.target.checked;slow=0;save();};
 $('showFps').onchange=e=>{settings.fps=e.target.checked;syncSettings();};
+$('silent').onchange=toggleSound;
+$('volume').oninput=e=>{settings.volume=Number(e.target.value);settings.mute=false;syncSettings();};
+$('volume').onchange=()=>audio.click();
 $('fullscreen').onclick=async()=>{
   try {if (document.fullscreenElement) await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
   catch {toast('Fullscreen unavailable here. Try F11 in a desktop browser.');}
@@ -319,6 +329,7 @@ window.addEventListener('keydown',e=>{
     return;
   }
   if (e.target instanceof HTMLInputElement && e.key!=='Tab') return;
+  if (e.code==='KeyM') {toggleSound();return;}
   if (modal) {
     if (e.key==='Tab') {
       const focusable=Array.from($('overlay').querySelectorAll('button,input,a[href]')).filter(node=>node.getClientRects().length);
